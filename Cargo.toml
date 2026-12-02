@@ -1,6 +1,6 @@
 [package]
 name = "vapx-scan"
-version = "0.2.4"
+version = "0.2.5"
 edition = "2021"
 description = "Discover Axis network devices on the local LAN (SSDP, ONVIF, mDNS, subnet scan)."
 license = "MIT"
