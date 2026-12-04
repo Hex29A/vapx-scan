@@ -148,19 +148,11 @@ async fn main() -> ExitCode {
                     prefixes.len()
                 );
             }
-            let mut all = Vec::new();
-            for net in prefixes {
-                if verbose {
-                    eprintln!(
-                        "starting subnet scan: {} ports={:?} workers={}",
-                        net, ports_for_scan, workers
-                    );
-                }
-                let mut res =
-                    scan::subnet(net, &ports_for_scan, workers, prefer_https, verbose).await;
-                all.append(&mut res);
+            if prefixes.is_empty() {
+                Vec::new()
+            } else {
+                scan::subnets(&prefixes, &ports_for_scan, workers, prefer_https, verbose).await
             }
-            all
         } else {
             Vec::new()
         }
