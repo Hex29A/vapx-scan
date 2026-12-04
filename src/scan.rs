@@ -32,7 +32,23 @@ pub async fn subnet(
     prefer_https: bool,
     verbose: bool,
 ) -> Vec<Device> {
-    let ips = expand_cidr(net);
+    subnets(&[net], ports, workers, prefer_https, verbose).await
+}
+
+/// Scans all IPs of several CIDR prefixes through one shared worker pool, so
+/// the total scan time is bounded by the pool rather than by the number of
+/// prefixes. Overlapping prefixes are probed only once per address.
+pub async fn subnets(
+    nets: &[Ipv4Net],
+    ports: &[u16],
+    workers: usize,
+    prefer_https: bool,
+    verbose: bool,
+) -> Vec<Device> {
+    let workers = workers.max(1);
+    let mut ips: Vec<Ipv4Addr> = nets.iter().flat_map(|n| expand_cidr(*n)).collect();
+    ips.sort_unstable();
+    ips.dedup();
     if ips.is_empty() {
         return Vec::new();
     }
@@ -143,6 +159,13 @@ mod tests {
 
     fn net(s: &str) -> Ipv4Net {
         s.parse().unwrap()
+    }
+
+    #[tokio::test]
+    async fn subnets_empty_input_returns_empty() {
+        // Empty input must return immediately.
+        let d = subnets(&[], &[80], 4, false, false).await;
+        assert!(d.is_empty());
     }
 
     #[test]
