@@ -17,7 +17,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 clap = { version = "4", features = ["derive"] }
 socket2 = "0.6"
-if-addrs = "0.15"
+if-addrs = "0.16"
 ipnet = "2"
 anyhow = "1"
 thiserror = "2"
