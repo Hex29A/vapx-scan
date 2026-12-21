@@ -62,6 +62,7 @@ jobs:
             dist/vapx-scan-${{ matrix.name }}
             dist/vapx-scan-${{ matrix.name }}.sha256
             dist/vapx-scan-*-${{ matrix.name }}.tar.gz
+          retention-days: 7
 
   release:
     name: Publish GitHub Release
