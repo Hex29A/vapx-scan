@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use reqwest::{Client, Method};
+use reqwest::{Client, Method, Response};
 
 /// Maximum bytes read from a response body.
 const MAX_BODY_READ: usize = 8192;
@@ -59,6 +59,21 @@ fn scheme_for(port: u16) -> &'static str {
     }
 }
 
+/// Reads at most [`MAX_BODY_READ`] bytes of the body and drops the rest, so a
+/// device cannot make the scanner buffer an arbitrarily large response. A
+/// transfer error keeps whatever arrived before it.
+async fn read_body(mut resp: Response) -> String {
+    let mut body = Vec::new();
+    while body.len() < MAX_BODY_READ {
+        match resp.chunk().await {
+            Ok(Some(chunk)) => body.extend_from_slice(&chunk),
+            _ => break,
+        }
+    }
+    body.truncate(MAX_BODY_READ);
+    String::from_utf8_lossy(&body).into_owned()
+}
+
 /// Probes the given IP and port with HEAD, falling back to GET. Extracts the
 /// `Server` header and scans the body for Axis markers.
 pub async fn http(ip: &str, port: u16) -> HttpResult {
@@ -98,12 +113,9 @@ async fn do_request(client: &Client, method: Method, url: &str) -> Option<HttpRe
     };
 
     if is_get {
-        if let Ok(bytes) = resp.bytes().await {
-            let slice = &bytes[..bytes.len().min(MAX_BODY_READ)];
-            let body = String::from_utf8_lossy(slice);
-            result.body_markers = scan_markers(&body);
-            result.title = extract_title(&body);
-        }
+        let body = read_body(resp).await;
+        result.body_markers = scan_markers(&body);
+        result.title = extract_title(&body);
     }
     Some(result)
 }
@@ -136,12 +148,7 @@ pub async fn get_device_info(ip: &str, port: u16) -> DeviceInfo {
         return DeviceInfo::default();
     }
 
-    let bytes = match resp.bytes().await {
-        Ok(b) => b,
-        Err(_) => return DeviceInfo::default(),
-    };
-    let slice = &bytes[..bytes.len().min(MAX_BODY_READ)];
-    let body = String::from_utf8_lossy(slice);
+    let body = read_body(resp).await;
 
     let mut info = DeviceInfo {
         prod_full_name: extract_json_field(&body, "ProdFullName"),
@@ -179,13 +186,7 @@ pub async fn axis_cgi(ip: &str, port: u16) -> AxisCgiResult {
 
     // Only the 200 path needs a body inspection.
     let body = if status_code == 200 {
-        resp.bytes()
-            .await
-            .map(|b| {
-                let slice = &b[..b.len().min(MAX_BODY_READ)];
-                String::from_utf8_lossy(slice).to_string()
-            })
-            .unwrap_or_default()
+        read_body(resp).await
     } else {
         String::new()
     };
@@ -231,12 +232,7 @@ pub async fn webapp_title(ip: &str, port: u16) -> String {
     if resp.status().as_u16() != 200 {
         return String::new();
     }
-    let bytes = match resp.bytes().await {
-        Ok(b) => b,
-        Err(_) => return String::new(),
-    };
-    let slice = &bytes[..bytes.len().min(MAX_BODY_READ)];
-    extract_title(&String::from_utf8_lossy(slice))
+    extract_title(&read_body(resp).await)
 }
 
 /// Strong, Axis-specific strings to look for in an HTTP response body.
@@ -282,7 +278,8 @@ fn has_axis_product_name(upper: &str) -> bool {
 /// Extracts the content of the first `<title>...</title>` tag. Returns empty
 /// string if not found or if the title is generic ("Index page").
 pub fn extract_title(body: &str) -> String {
-    let lower = body.to_lowercase();
+    // ASCII lowercasing keeps every byte offset valid for `body`.
+    let lower = body.to_ascii_lowercase();
     let idx = match lower.find("<title>") {
         Some(i) => i,
         None => return String::new(),
@@ -337,6 +334,40 @@ mod tests {
         assert_eq!(extract_title("<title>Index page</title>"), "");
         assert_eq!(extract_title("<title>  </title>"), "");
         assert_eq!(extract_title("no title here"), "");
+    }
+
+    // Lowercasing some characters changes their byte length, which must not
+    // shift the slice taken from the original body.
+    #[test]
+    fn extract_title_after_length_changing_characters() {
+        assert_eq!(extract_title("İ<TITLE>AXIS P1375</TITLE>"), "AXIS P1375");
+        assert_eq!(extract_title("İİİİİİİİ<title>ö</title>"), "ö");
+        assert_eq!(extract_title("<title>İ Kelvin K</title>"), "İ Kelvin K");
+    }
+
+    // A server that never finishes its body: reading must stop at the size
+    // limit instead of waiting for (and buffering) the whole response.
+    #[tokio::test]
+    async fn body_read_stops_at_limit() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = sock.read(&mut buf).await;
+            let head = "HTTP/1.1 200 OK\r\n\r\n<title>AXIS Endless</title>";
+            let _ = sock.write_all(head.as_bytes()).await;
+            let filler = [b'a'; 4096];
+            for _ in 0..4 {
+                let _ = sock.write_all(&filler).await;
+            }
+            tokio::time::sleep(PROBE_TIMEOUT * 3).await;
+        });
+
+        let title = webapp_title(&addr.ip().to_string(), addr.port()).await;
+        assert_eq!(title, "AXIS Endless");
     }
 
     #[test]

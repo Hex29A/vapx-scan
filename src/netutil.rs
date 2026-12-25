@@ -126,34 +126,34 @@ mod tests {
         let m24 = [255, 255, 255, 0];
         let m16 = [255, 255, 0, 0];
         let entries = vec![
-            e("ens18", [192, 168, 88, 5], m24),
-            e("tailscale0", [100, 76, 118, 27], [255, 255, 255, 255]),
-            e("docker0", [172, 17, 0, 1], m16),
-            e("br-503c349cce8f", [172, 20, 0, 1], m16),
-            e("veth1234", [172, 30, 0, 1], m24),
+            e("ens18", [192, 0, 2, 5], m24),
+            e("tailscale0", [100, 64, 0, 1], [255, 255, 255, 255]),
+            e("docker0", [198, 51, 100, 1], m16),
+            e("br-0123456789ab", [198, 51, 100, 2], m16),
+            e("veth1234", [198, 51, 100, 3], m24),
             // CGNAT address on an otherwise ordinary interface name.
-            e("wwan0", [100, 70, 1, 2], m24),
+            e("wwan0", [100, 64, 1, 2], m24),
             // /32 on a physical interface.
-            e("eth1", [10, 9, 9, 9], [255, 255, 255, 255]),
+            e("eth1", [203, 0, 113, 9], [255, 255, 255, 255]),
             e("eth0", [169, 254, 1, 1], m16),
         ];
         let got = select_subnets(&entries);
-        assert_eq!(got, vec!["192.168.88.0/24".parse::<Ipv4Net>().unwrap()]);
+        assert_eq!(got, vec!["192.0.2.0/24".parse::<Ipv4Net>().unwrap()]);
     }
 
     #[test]
     fn narrows_large_prefix_and_dedups() {
         let entries = vec![
-            e("eth0", [10, 1, 2, 3], [255, 0, 0, 0]),
-            e("eth0", [10, 1, 2, 4], [255, 255, 255, 0]),
-            e("wlan0", [172, 16, 5, 9], [255, 255, 255, 0]),
+            e("eth0", [198, 51, 100, 3], [255, 0, 0, 0]),
+            e("eth0", [198, 51, 100, 4], [255, 255, 255, 0]),
+            e("wlan0", [203, 0, 113, 9], [255, 255, 255, 0]),
         ];
         let got = select_subnets(&entries);
         assert_eq!(
             got,
             vec![
-                "10.1.2.0/24".parse::<Ipv4Net>().unwrap(),
-                "172.16.5.0/24".parse::<Ipv4Net>().unwrap()
+                "198.51.100.0/24".parse::<Ipv4Net>().unwrap(),
+                "203.0.113.0/24".parse::<Ipv4Net>().unwrap()
             ]
         );
     }

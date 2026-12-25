@@ -53,17 +53,17 @@ mod tests {
     fn parses_valid_entries() {
         let data =
             "IP address       HW type     Flags       HW address            Mask     Device\n\
-                    192.168.1.1      0x1         0x2         aa:bb:cc:dd:ee:ff     *        eth0\n\
-                    192.168.1.2      0x1         0x2         B8:A4:4F:11:22:33     *        eth0\n";
+                    192.0.2.1      0x1         0x2         aa:bb:cc:dd:ee:ff     *        eth0\n\
+                    192.0.2.2      0x1         0x2         B8:A4:4F:11:22:33     *        eth0\n";
         let t = parse(data);
         assert_eq!(t.len(), 2);
         assert_eq!(
-            t[&"192.168.1.1".parse::<IpAddr>().unwrap()],
+            t[&"192.0.2.1".parse::<IpAddr>().unwrap()],
             "aa:bb:cc:dd:ee:ff"
         );
         // lowercased
         assert_eq!(
-            t[&"192.168.1.2".parse::<IpAddr>().unwrap()],
+            t[&"192.0.2.2".parse::<IpAddr>().unwrap()],
             "b8:a4:4f:11:22:33"
         );
     }
@@ -72,14 +72,14 @@ mod tests {
     fn skips_incomplete_entries() {
         let data =
             "IP address       HW type     Flags       HW address            Mask     Device\n\
-                    192.168.1.5      0x1         0x0         00:00:00:00:00:00     *        eth0\n";
+                    192.0.2.5      0x1         0x0         00:00:00:00:00:00     *        eth0\n";
         let t = parse(data);
         assert!(t.is_empty());
     }
 
     #[test]
     fn skips_malformed_lines() {
-        let data = "header\n192.168.1.1 0x1\ngarbage\n";
+        let data = "header\n192.0.2.1 0x1\ngarbage\n";
         let t = parse(data);
         assert!(t.is_empty());
     }

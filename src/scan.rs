@@ -139,13 +139,8 @@ pub async fn subnets(
         let _ = h.await;
     }
 
-    // Apply HTTPS preference.
-    if prefer_https {
-        for d in device_map.values_mut() {
-            if d.open_ports.contains(&443) {
-                d.url = format!("https://{}/", d.ip);
-            }
-        }
+    for d in device_map.values_mut() {
+        d.apply_url_scheme(prefer_https);
     }
 
     let mut devices: Vec<Device> = device_map.into_values().collect();
@@ -170,33 +165,36 @@ mod tests {
 
     #[test]
     fn slash_24_skips_network_and_broadcast() {
-        let ips = expand_cidr(net("192.168.1.0/24"));
+        let ips = expand_cidr(net("192.0.2.0/24"));
         assert_eq!(ips.len(), 254);
-        assert_eq!(ips[0], Ipv4Addr::new(192, 168, 1, 1));
-        assert_eq!(ips[ips.len() - 1], Ipv4Addr::new(192, 168, 1, 254));
+        assert_eq!(ips[0], Ipv4Addr::new(192, 0, 2, 1));
+        assert_eq!(ips[ips.len() - 1], Ipv4Addr::new(192, 0, 2, 254));
     }
 
     #[test]
     fn slash_31_returns_both() {
-        let ips = expand_cidr(net("10.0.0.4/31"));
+        let ips = expand_cidr(net("198.51.100.4/31"));
         assert_eq!(
             ips,
-            vec![Ipv4Addr::new(10, 0, 0, 4), Ipv4Addr::new(10, 0, 0, 5)]
+            vec![
+                Ipv4Addr::new(198, 51, 100, 4),
+                Ipv4Addr::new(198, 51, 100, 5)
+            ]
         );
     }
 
     #[test]
     fn slash_32_returns_single() {
-        let ips = expand_cidr(net("10.0.0.5/32"));
-        assert_eq!(ips, vec![Ipv4Addr::new(10, 0, 0, 5)]);
+        let ips = expand_cidr(net("198.51.100.5/32"));
+        assert_eq!(ips, vec![Ipv4Addr::new(198, 51, 100, 5)]);
     }
 
     #[test]
     fn slash_30_has_two_hosts() {
-        let ips = expand_cidr(net("172.16.0.0/30"));
+        let ips = expand_cidr(net("203.0.113.0/30"));
         assert_eq!(
             ips,
-            vec![Ipv4Addr::new(172, 16, 0, 1), Ipv4Addr::new(172, 16, 0, 2)]
+            vec![Ipv4Addr::new(203, 0, 113, 1), Ipv4Addr::new(203, 0, 113, 2)]
         );
     }
 }

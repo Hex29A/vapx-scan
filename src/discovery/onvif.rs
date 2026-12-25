@@ -115,11 +115,15 @@ mod tests {
 
     #[test]
     fn xaddrs_extracted() {
-        let body = "<d><XAddrs>http://192.168.1.10/onvif/device http://10.0.0.1/onvif</XAddrs></d>";
+        let body =
+            "<d><XAddrs>http://192.0.2.10/onvif/device http://198.51.100.1/onvif</XAddrs></d>";
         let x = extract_xaddrs(body);
         assert_eq!(
             x,
-            vec!["http://192.168.1.10/onvif/device", "http://10.0.0.1/onvif"]
+            vec![
+                "http://192.0.2.10/onvif/device",
+                "http://198.51.100.1/onvif"
+            ]
         );
     }
 

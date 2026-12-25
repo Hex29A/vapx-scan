@@ -33,9 +33,9 @@ http://192.0.2.155/    AXIS IO Manager                   —          00A1B2C3D4
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--timeout` | `3` | Discovery timeout in seconds |
-| `--subnet` | (auto) | CIDR to scan, e.g. `192.168.1.0/24` |
+| `--subnet` | (auto) | CIDR to scan, e.g. `192.168.1.0/24` (/16 or smaller) |
 | `--ports` | `80,443` | Ports to probe during subnet scan |
-| `--https` | off | Prefer `https://` URLs when port 443 is open |
+| `--https` | off | Prefer `https://` URLs when port 443 is open (always used if only 443 is) |
 | `--all` | off | Show all discovered devices, not just Axis |
 | `--json` | off | Structured JSON output |
 | `--verbose` | off | Debug logging to stderr |
