@@ -5,9 +5,7 @@ use crate::arp::Table;
 use crate::model::{Confidence, Device};
 
 /// Known Axis Communications OUI prefixes (colon-separated, lowercase).
-const AXIS_OUIS: &[&str] = &[
-    "00:40:8c", "ac:cc:8e", "b8:a4:4f", "d4:81:d7", "e4:3a:6e", "00:1a:07", "5c:f9:6a",
-];
+const AXIS_OUIS: &[&str] = &["00:40:8c", "ac:cc:8e", "b8:a4:4f", "e8:27:25"];
 
 /// Sets the `confidence` field on each device based on accumulated hints,
 /// enriching MAC information from the ARP table where available.
@@ -62,13 +60,34 @@ mod tests {
     use crate::arp::Table;
     use std::net::IpAddr;
 
+    // The MA-L assignments to Axis Communications AB in the IEEE registry.
+    #[test]
+    fn oui_list_matches_ieee_registry() {
+        for mac in [
+            "00:40:8c:00:00:01",
+            "ac:cc:8e:00:00:01",
+            "b8:a4:4f:00:00:01",
+            "E8:27:25:00:00:01",
+        ] {
+            assert!(is_axis_oui(mac), "{mac} is Axis");
+        }
+        for mac in [
+            "d4:81:d7:00:00:01",
+            "e4:3a:6e:00:00:01",
+            "00:1a:07:00:00:01",
+            "5c:f9:6a:00:00:01",
+        ] {
+            assert!(!is_axis_oui(mac), "{mac} belongs to another vendor");
+        }
+    }
+
     fn dev(ip: &str) -> Device {
         Device::new(ip.parse::<IpAddr>().unwrap(), "test")
     }
 
     #[test]
     fn axis_cgi_scores_high_alone_with_one_more() {
-        let mut d = dev("10.0.0.1");
+        let mut d = dev("192.0.2.1");
         d.hints.axis_cgi = true;
         d.hints.body_markers = vec!["AXIS".into()]; // +1, axis_cgi +2 => 3 = high
         let mut v = vec![d];
@@ -78,7 +97,7 @@ mod tests {
 
     #[test]
     fn single_hint_is_low() {
-        let mut d = dev("10.0.0.2");
+        let mut d = dev("192.0.2.2");
         d.hints.ssdp_server = "AXIS/1.0".into();
         let mut v = vec![d];
         classify(&mut v, &Table::new());
@@ -87,7 +106,7 @@ mod tests {
 
     #[test]
     fn no_hints_is_none() {
-        let mut v = vec![dev("10.0.0.3")];
+        let mut v = vec![dev("192.0.2.3")];
         classify(&mut v, &Table::new());
         assert_eq!(v[0].confidence, Confidence::None);
     }
@@ -95,8 +114,8 @@ mod tests {
     #[test]
     fn oui_from_arp_counts() {
         let mut table = Table::new();
-        table.insert("10.0.0.4".parse().unwrap(), "b8:a4:4f:00:11:22".into());
-        let mut v = vec![dev("10.0.0.4")];
+        table.insert("192.0.2.4".parse().unwrap(), "b8:a4:4f:00:11:22".into());
+        let mut v = vec![dev("192.0.2.4")];
         classify(&mut v, &table);
         // OUI match = 1 hint => low
         assert_eq!(v[0].confidence, Confidence::Low);
@@ -105,7 +124,7 @@ mod tests {
 
     #[test]
     fn two_hints_medium() {
-        let mut d = dev("10.0.0.5");
+        let mut d = dev("192.0.2.5");
         d.hints.ssdp_server = "AXIS".into();
         d.hints.server_header = "Axis/2".into();
         let mut v = vec![d];

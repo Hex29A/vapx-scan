@@ -69,6 +69,14 @@ impl Device {
             hints: Hints::default(),
         }
     }
+
+    /// Switches the URL to https when port 443 is open and either https is
+    /// preferred or port 80 is not open.
+    pub fn apply_url_scheme(&mut self, prefer_https: bool) {
+        if self.open_ports.contains(&443) && (prefer_https || !self.open_ports.contains(&80)) {
+            self.url = format!("https://{}/", self.ip);
+        }
+    }
 }
 
 /// Combines multiple device lists, deduplicating by IP. When two devices share
@@ -169,8 +177,8 @@ mod tests {
 
     #[test]
     fn merge_dedups_by_ip() {
-        let a = Device::new(ip("192.168.1.10"), "ssdp");
-        let mut b = Device::new(ip("192.168.1.10"), "onvif");
+        let a = Device::new(ip("192.0.2.10"), "ssdp");
+        let mut b = Device::new(ip("192.0.2.10"), "onvif");
         b.open_ports = vec![80];
         let merged = merge_devices(vec![vec![a], vec![b]]);
         assert_eq!(merged.len(), 1);
@@ -179,29 +187,44 @@ mod tests {
     }
 
     #[test]
+    fn https_url_when_only_443_answers() {
+        let url = |ports: &[u16], prefer: bool| {
+            let mut d = Device::new(ip("192.0.2.10"), "subnet");
+            d.open_ports = ports.to_vec();
+            d.apply_url_scheme(prefer);
+            d.url
+        };
+        assert_eq!(url(&[443], false), "https://192.0.2.10/");
+        assert_eq!(url(&[80, 443], false), "http://192.0.2.10/");
+        assert_eq!(url(&[80, 443], true), "https://192.0.2.10/");
+        assert_eq!(url(&[80], true), "http://192.0.2.10/");
+        assert_eq!(url(&[], false), "http://192.0.2.10/");
+    }
+
+    #[test]
     fn sorts_by_ip() {
         let mut devices = vec![
-            Device::new(ip("192.168.1.20"), "x"),
-            Device::new(ip("192.168.1.3"), "x"),
-            Device::new(ip("10.0.0.1"), "x"),
+            Device::new(ip("198.51.100.20"), "x"),
+            Device::new(ip("198.51.100.3"), "x"),
+            Device::new(ip("192.0.2.1"), "x"),
         ];
         sort_devices(&mut devices);
         let ips: Vec<IpAddr> = devices.iter().map(|d| d.ip).collect();
         assert_eq!(
             ips,
             vec![
-                IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1)),
-                IpAddr::V4(Ipv4Addr::new(192, 168, 1, 3)),
-                IpAddr::V4(Ipv4Addr::new(192, 168, 1, 20)),
+                IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1)),
+                IpAddr::V4(Ipv4Addr::new(198, 51, 100, 3)),
+                IpAddr::V4(Ipv4Addr::new(198, 51, 100, 20)),
             ]
         );
     }
 
     #[test]
     fn merge_preserves_hints() {
-        let mut a = Device::new(ip("10.0.0.5"), "ssdp");
+        let mut a = Device::new(ip("192.0.2.5"), "ssdp");
         a.hints.ssdp_server = "AXIS".into();
-        let mut b = Device::new(ip("10.0.0.5"), "subnet");
+        let mut b = Device::new(ip("192.0.2.5"), "subnet");
         b.hints.axis_cgi = true;
         b.hints.firmware = "12.6".into();
         let merged = merge_devices(vec![vec![a], vec![b]]);

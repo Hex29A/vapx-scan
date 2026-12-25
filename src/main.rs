@@ -120,7 +120,7 @@ async fn main() -> ExitCode {
     let explicit_subnet: Option<Ipv4Net> = if args.subnet.is_empty() {
         None
     } else {
-        match args.subnet.parse::<Ipv4Net>() {
+        match parse_subnet(&args.subnet) {
             Ok(n) => Some(n),
             Err(e) => {
                 eprintln!("error: invalid --subnet: {}", e);
@@ -178,13 +178,9 @@ async fn main() -> ExitCode {
         subnet_devices,
     ]);
 
-    // Apply HTTPS preference for devices that have port 443 open.
-    if args.https {
-        for d in devices.iter_mut() {
-            if d.open_ports.contains(&443) {
-                d.url = format!("https://{}/", d.ip);
-            }
-        }
+    // Merging keeps the first URL seen, so pick the scheme again.
+    for d in devices.iter_mut() {
+        d.apply_url_scheme(args.https);
     }
 
     // --- Classify (first pass) ---
@@ -294,7 +290,11 @@ async fn probe_axis_cgi(devices: Vec<Device>, workers: usize, verbose: bool) -> 
                 if verbose {
                     eprintln!(
                         "[axis-cgi] {}:{} POST ok: {} (fw:{} s/n:{})",
-                        ip, port, info.prod_full_name, info.firmware, d.hints.serial_number
+                        ip,
+                        port,
+                        output::sanitize(&info.prod_full_name),
+                        output::sanitize(&info.firmware),
+                        output::sanitize(&d.hints.serial_number)
                     );
                 }
                 return;
@@ -342,6 +342,21 @@ async fn probe_axis_cgi(devices: Vec<Device>, workers: usize, verbose: bool) -> 
         .unwrap_or_default()
 }
 
+/// Largest subnet accepted by `--subnet`; the host list is built in memory.
+const MIN_PREFIX_LEN: u8 = 16;
+
+/// Parses the `--subnet` CIDR, rejecting subnets larger than /16.
+fn parse_subnet(cidr: &str) -> Result<Ipv4Net, String> {
+    let net: Ipv4Net = cidr.parse().map_err(|e| format!("{}", e))?;
+    if net.prefix_len() < MIN_PREFIX_LEN {
+        return Err(format!(
+            "{} is too large to scan, use /{} or smaller",
+            net, MIN_PREFIX_LEN
+        ));
+    }
+    Ok(net)
+}
+
 /// Parses a comma-separated port list, deduplicating and sorting. Rejects
 /// out-of-range or non-numeric entries.
 fn parse_ports(csv: &str) -> Result<Vec<u16>, String> {
@@ -370,6 +385,16 @@ fn parse_ports(csv: &str) -> Result<Vec<u16>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parse_subnet_rejects_larger_than_16() {
+        assert!(parse_subnet("198.51.0.0/16").is_ok());
+        assert!(parse_subnet("192.0.2.0/24").is_ok());
+        let err = parse_subnet("198.0.0.0/15").unwrap_err();
+        assert!(err.contains("/16"), "{err}");
+        assert!(parse_subnet("0.0.0.0/0").is_err());
+        assert!(parse_subnet("nonsense").is_err());
+    }
 
     #[test]
     fn parse_ports_dedup_sort() {

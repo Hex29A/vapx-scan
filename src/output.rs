@@ -28,12 +28,12 @@ pub fn plain<W: Write>(w: &mut W, devices: &[Device]) -> io::Result<()> {
     );
 
     for d in devices {
-        let product = d.hints.device_name.clone();
-        let firmware = d.hints.firmware.clone();
+        let product = sanitize(&d.hints.device_name);
+        let firmware = sanitize(&d.hints.firmware);
         let serial = if !d.hints.serial_number.is_empty() {
-            d.hints.serial_number.clone()
+            sanitize(&d.hints.serial_number)
         } else {
-            d.hints.mac.clone()
+            sanitize(&d.hints.mac)
         };
         let r = Row {
             url: d.url.clone(),
@@ -109,6 +109,17 @@ pub fn json<W: Write>(w: &mut W, devices: &[Device]) -> io::Result<()> {
     writeln!(w, "{}", s)
 }
 
+/// Removes control characters and bidirectional overrides from device-supplied
+/// text, so it cannot manipulate the terminal it is printed to.
+pub fn sanitize(s: &str) -> String {
+    s.chars()
+        .filter(|c| {
+            !c.is_control()
+                && !matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        })
+        .collect()
+}
+
 fn chars(s: &str) -> usize {
     s.chars().count()
 }
@@ -146,20 +157,40 @@ mod tests {
     #[test]
     fn plain_includes_url_header() {
         let mut buf = Vec::new();
-        plain(&mut buf, &[dev("192.168.1.10")]).unwrap();
+        plain(&mut buf, &[dev("192.0.2.10")]).unwrap();
         let s = String::from_utf8(buf).unwrap();
         assert!(s.contains("URL"));
-        assert!(s.contains("http://192.168.1.10/"));
+        assert!(s.contains("http://192.0.2.10/"));
+    }
+
+    #[test]
+    fn plain_strips_control_characters_from_device_text() {
+        let mut d = dev("192.0.2.10");
+        d.hints.device_name = "AXIS\x1b[2J\r\nfake\u{9b}\u{202e}row".into();
+        d.hints.firmware = "1\x07.2".into();
+        d.hints.serial_number = "AB\x08C".into();
+        let mut buf = Vec::new();
+        plain(&mut buf, &[d]).unwrap();
+        let s = String::from_utf8(buf).unwrap();
+        assert_eq!(s.lines().count(), 3, "{s:?}");
+        assert!(
+            !s.chars()
+                .any(|c| (c.is_control() && c != '\n') || c == '\u{202e}'),
+            "{s:?}"
+        );
+        assert!(s.contains("AXIS[2Jfakerow"));
+        assert!(s.contains("1.2"));
+        assert!(s.contains("ABC"));
     }
 
     #[test]
     fn json_is_array_with_trailing_newline() {
         let mut buf = Vec::new();
-        json(&mut buf, &[dev("10.0.0.1")]).unwrap();
+        json(&mut buf, &[dev("192.0.2.1")]).unwrap();
         let s = String::from_utf8(buf).unwrap();
         assert!(s.starts_with('['));
         assert!(s.ends_with("\n"));
-        assert!(s.contains("\"ip\": \"10.0.0.1\""));
+        assert!(s.contains("\"ip\": \"192.0.2.1\""));
         assert!(s.contains("\"confidence\": \"none\""));
     }
 }
